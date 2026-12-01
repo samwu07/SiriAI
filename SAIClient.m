@@ -386,6 +386,7 @@ NSString *SAIAsk(NSString *question, NSError **outErr) {
     [msgs addObject:@{@"role": @"system", @"content": SAISystemPrompt(cfg)}];
     for (NSDictionary *m in SAIHistorySnapshot(cfg.historyTurns)) [msgs addObject:m];
     [msgs addObject:@{@"role": @"user", @"content": question}];
+    SAILog(@"history: %lu message(s)", (unsigned long)(msgs.count - 2) > 0 ? (unsigned long)(msgs.count - 2) : 0);
 
     NSError *err = nil;
     BOOL wantTools = [cfg.webSearchMode isEqualToString:@"always"] ||

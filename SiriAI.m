@@ -249,8 +249,9 @@ static BOOL sa_should_intercept(id ace) {
 
     SAIConfig *cfg = [SAIConfig shared];
 
-    // Never fight Siri when it admitted it did not understand: a model answer would be noise.
-    if ([ident hasPrefix:@"gibberish#"]) return NO;
+    // Siri gave up parsing, but we may still hold the recognised text; answer it when it
+    // looks like a real question (e.g. "河北段呢" after a previous answer).
+    if ([ident hasPrefix:@"gibberish#"]) return gQuestionLooksLikeQuestion;
 
     // Web fallback and encyclopedia summaries.
     if ([ident hasPrefix:@"WEBINDEX#"]) return YES;
