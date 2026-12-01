@@ -23,6 +23,8 @@ hook 点在运行时用 `objc_getClass`/`class_getInstanceMethod` 探测，方�
 不会因为系统版本不同而把 Siri 搞崩。
 
 ## 安装
+最新版本直接下载：**[Releases](https://github.com/samwu07/SiriAI/releases/latest)**（`SiriAI_<版本>_iphoneos-arm64.deb`）。
+
 
 本机是 rootless 越狱，`/var/jb` 属于 root，**不需要密码的安装方式**是把 deb 交给安装器：
 
