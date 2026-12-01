@@ -1,6 +1,6 @@
 Package: com.local.siriai
 Name: SiriAI
-Version: 1.9.2
+Version: 1.9.3
 Architecture: iphoneos-arm64
 Description: Routes the questions Siri falls back to web search for to your own OpenAI-compatible model, and speaks the answer in Siri's normal voice.
 Maintainer: local

@@ -19,6 +19,8 @@
 @property (nonatomic, readonly) BOOL      interceptCanned;
 @property (nonatomic, readonly) BOOL      speakErrors;
 @property (nonatomic, readonly) NSInteger historyTurns;
+@property (nonatomic, readonly) NSString *thinking;
+@property (nonatomic, readonly) NSString *webSearchMode;
 @property (nonatomic, readonly) double    historyIdleMinutes;
 @property (nonatomic, readonly) BOOL      webSearch;
 @property (nonatomic, readonly) BOOL      readLinks;

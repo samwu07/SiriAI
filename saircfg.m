@@ -32,7 +32,8 @@ int main(int argc, char **argv) {
                     "  saircfg status\n"
                     "  saircfg set <key> <value>\n"
                     "  saircfg unset <key>\n"
-                    "  saircfg test [question]\n");
+                    "  saircfg test [question]\n"
+                    "  saircfg usage\n");
             return 2;
         }
 
@@ -52,8 +53,10 @@ int main(int argc, char **argv) {
                     : "(missing)");
             printf("timeout    : %.0fs\n", c.timeout);
             printf("history    : %ld turns, reset after %.0f min idle\n", (long)c.historyTurns, c.historyIdleMinutes);
-            printf("webSearch  : %s\n", c.webSearch ? "on (deepseek_web_search)" : "off");
+            printf("webSearch  : %s (mode=%s)\n", c.webSearch ? "on" : "off", c.webSearchMode.UTF8String);
             printf("readLinks  : %s\n", c.readLinks ? "on (deepseek_read_url)" : "off");
+            printf("thinking   : %s\n", c.thinking.UTF8String);
+            printf("maxTokens  : %ld\n", (long)c.maxTokens);
             return 0;
         }
 
@@ -96,6 +99,52 @@ int main(int argc, char **argv) {
                 else printf("A%d failed: %s\n", i - 1, e.localizedDescription.UTF8String);
                 printf("\n");
             }
+            return 0;
+        }
+
+        if ([cmd isEqualToString:@"usage"]) {
+            NSString *path = @"/var/mobile/Library/Logs/SiriAI-usage.csv";
+            NSString *body = [NSString stringWithContentsOfFile:path
+                                                       encoding:NSUTF8StringEncoding error:NULL];
+            if (!body.length) {
+                // Siri/沙盒环境下可能写在进程 tmp 里，提示用户位置
+                fprintf(stderr, "no usage log at %s\n", path.UTF8String);
+                return 1;
+            }
+            NSDateFormatter *day = [[NSDateFormatter alloc] init];
+            day.dateFormat = @"yyyy-MM-dd";
+            NSString *today = [day stringFromDate:[NSDate date]];
+
+            long long inMiss = 0, inHit = 0, out = 0, reqs = 0, searched = 0;
+            double cost = 0;
+            NSArray *lines = [body componentsSeparatedByString:@"\n"];
+            for (NSString *line in lines) {
+                NSArray *f = [line componentsSeparatedByString:@","];
+                if (f.count < 6) continue;
+                if (![f[0] hasPrefix:today]) continue;
+                long long i = [f[2] longLongValue];
+                long long o = [f[3] longLongValue];
+                long long h = [f[4] longLongValue];
+                BOOL tools = [f[5] intValue] != 0;
+                reqs++;
+                if (tools) searched++;
+                inHit += h;
+                inMiss += (i - h);
+                out += o;
+
+                // 高峰：周一至周五 9:00-12:00 / 14:00-18:00（北京时间）
+                NSArray *hm = [f[0] componentsSeparatedByString:@" "];
+                int hour = 0;
+                if (hm.count == 2) hour = [[[hm[1] componentsSeparatedByString:@":"] firstObject] intValue];
+                BOOL peak = (hour >= 9 && hour < 12) || (hour >= 14 && hour < 18);
+                double pIn = peak ? 2.0 : 1.0, pHit = peak ? 0.04 : 0.02, pOut = peak ? 8.0 : 4.0;
+                cost += (double)inMiss / 1e6 * pIn + (double)h / 1e6 * pHit + (double)o / 1e6 * pOut;
+            }
+            printf("date       : %s\n", today.UTF8String);
+            printf("requests   : %lld (networked %lld)\n", reqs, searched);
+            printf("input      : %lld tokens (cache hit %lld)\n", inMiss + inHit, inHit);
+            printf("output     : %lld tokens\n", out);
+            printf("est. cost  : ¥%.4f  (deepseek-flash 刊例价，按请求时刻的高峰/空闲计算)\n", cost);
             return 0;
         }
 

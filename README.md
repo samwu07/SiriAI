@@ -99,6 +99,54 @@ killall -9 assistantd                 # 重开 Siri
     日志 `tools=on`）
   - `saircfg chat "上海今天天气" "那明天呢"` → 第二轮正确理解为「明天上海的天气」，4.5s
 
+## 成本控制
+
+DeepSeek 计费要点（`deepseek-flash`，元/百万 tokens，2026-12 刊例）：
+
+| 项目 | 空闲时段 | 高峰时段 |
+| --- | --- | --- |
+| 输入（缓存未命中） | 1 | 2 |
+| 输入（缓存命中） | 0.02 | 0.04 |
+| 输出 | 4 | 8 |
+
+高峰 = 北京时间周一至周五 9:00–12:00、14:00–18:00；其余时间（含周末）按空闲价。
+服务端联网搜索本身自 2026-11-18 起不再单独计费，但**搜索结果会拼进上下文按输入 token 计费**。
+
+三个花钱的大头，以及默认值：
+
+| 大头 | 默认 | 说明 |
+| --- | --- | --- |
+| 思考模式 | **关**（`thinking=off`） | DeepSeek 默认开启且 effort=high，思维链按输出价计费；Siri 场景不需要 |
+| 联网搜索 | **auto**（`webSearchMode=auto`） | 只有「今天/最新/新闻/价格/天气/谁是…」这类问题才声明搜索工具 |
+| 上下文 | `historyTurns=3`、`maxTokens=500` | 多轮历史每轮都会重复计费，别设太大 |
+
+实测（同一台设备、同一个 key）：
+
+```
+霸王龙是什么       输入 103   + 输出 50    tools=off   ¥0.0003
+今天有什么新闻     输入 5,439 + 输出 73    tools=on    ¥0.0061
+```
+
+即「联网问题比普通问题贵约 20 倍」，主要来自检索结果进入上下文，而不是搜索动作本身。
+
+随时查看当天消耗：
+
+```sh
+saircfg usage
+# requests   : 2 (networked 1)
+# input      : 5542 tokens (cache hit 0)
+# output     : 123 tokens
+# est. cost  : ¥0.0061
+```
+
+极限省钱组合（不要联网）：
+
+```sh
+saircfg set webSearchMode off
+saircfg set historyTurns 0
+saircfg set maxTokens 300
+```
+
 ## 排错
 
 ```sh

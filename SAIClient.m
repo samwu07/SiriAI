@@ -258,7 +258,61 @@ static NSString *SAISystemPrompt(SAIConfig *cfg) {
             [df stringFromDate:[NSDate date]]];
 }
 
-static NSString *SAIComplete(NSArray *messages, NSString *model, NSError **outErr) {
+static BOOL SAIQuestionWantsFreshInfo(NSString *q) {
+    if (!q.length) return NO;
+    static const char *keywords[] = {
+        "最新", "最近", "今天", "今日", "现在", "目前", "新闻", "实时", "刚刚",
+        "价格", "股价", "汇率", "天气", "比分", "赛况", "上映", "发布", "版本",
+        "多少钱", "谁是", "现任", "排行", "票房", "股价",
+        "latest", "today", "now", "news", "price", "weather", "score", "current",
+        NULL,
+    };
+    NSString *lower = [q lowercaseString];
+    for (int i = 0; keywords[i]; i++) {
+        if ([lower containsString:[NSString stringWithUTF8String:keywords[i]]]) return YES;
+    }
+    return NO;
+}
+
+// One CSV line per request so cost is visible after the fact.
+static void SAIUsageRecord(NSString *model, NSDictionary *json, BOOL usedTools) {
+    if (![json isKindOfClass:[NSDictionary class]]) return;
+    NSDictionary *usage = json[@"usage"];
+    if (![usage isKindOfClass:[NSDictionary class]]) return;
+
+    NSNumber *in = usage[@"prompt_tokens"];
+    NSNumber *out = usage[@"completion_tokens"];
+    NSNumber *hit = usage[@"prompt_cache_hit_tokens"];
+    if (!in) return;
+
+    NSDateFormatter *df = [[NSDateFormatter alloc] init];
+    df.dateFormat = @"yyyy-MM-dd HH:mm:ss";
+
+    NSString *line = [NSString stringWithFormat:@"%@,%@,%ld,%ld,%ld,%d\n",
+                      [df stringFromDate:[NSDate date]], model ?: @"?",
+                      (long)in.longValue, (long)(out ? out.longValue : 0),
+                      (long)(hit ? hit.longValue : 0), usedTools ? 1 : 0];
+
+    NSArray *paths = @[@"/var/mobile/Library/Logs/SiriAI-usage.csv",
+                       [NSTemporaryDirectory() stringByAppendingPathComponent:@"SiriAI-usage.csv"],
+                       @"/var/jb/tmp/SiriAI-usage.csv"];
+    for (NSString *p in paths) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) {
+            NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
+            if (fh) {
+                @try {
+                    [fh seekToEndOfFile];
+                    [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+                    [fh closeFile];
+                } @catch (__unused NSException *e) {}
+                return;
+            }
+        }
+    }
+    [[line dataUsingEncoding:NSUTF8StringEncoding] writeToFile:paths[0] atomically:YES];
+}
+
+static NSString *SAIComplete(NSArray *messages, NSString *model, BOOL wantTools, NSError **outErr) {
     SAIConfig *cfg = [SAIConfig shared];
 
     NSString *urlStr = [cfg.baseURL stringByAppendingString:@"/chat/completions"];
@@ -268,12 +322,22 @@ static NSString *SAIComplete(NSArray *messages, NSString *model, NSError **outEr
     NSMutableDictionary *body = [NSMutableDictionary dictionary];
     body[@"model"] = model;
     body[@"messages"] = messages;
-    body[@"temperature"] = @0.7;
     body[@"max_tokens"] = @(cfg.maxTokens);
     body[@"stream"] = @NO;
 
-    // DeepSeek server-side tools: web search + link reading, executed on their side.
-    if (SAISupportsServerTools()) {
+    // Thinking is ON by default on DeepSeek and bills a long chain-of-thought as output.
+    NSString *thinking = cfg.thinking;
+    if ([thinking isEqualToString:@"off"] || [thinking isEqualToString:@"disabled"]) {
+        body[@"thinking"] = @{@"type": @"disabled"};
+    } else {
+        body[@"thinking"] = @{@"type": @"enabled"};
+        body[@"reasoning_effort"] = [thinking isEqualToString:@"max"] ? @"max" : thinking;
+    }
+
+    // temperature is ignored while thinking; harmless otherwise.
+    body[@"temperature"] = @0.7;
+
+    if (SAISupportsServerTools() && wantTools) {
         NSMutableArray *tools = [NSMutableArray array];
         if (cfg.webSearch) [tools addObject:@{@"type": @"deepseek_web_search"}];
         if (cfg.readLinks) [tools addObject:@{@"type": @"deepseek_read_url"}];
@@ -292,19 +356,19 @@ static NSString *SAIComplete(NSArray *messages, NSString *model, NSError **outEr
         }
         return nil;
     }
-    SAILog(@"model %@ answered in %.1fs (%lu chars, tools=%@)", model, elapsed,
-           (unsigned long)content.length, body[@"tools"] ? @"on" : @"off");
+    SAIUsageRecord(model, json, body[@"tools"] != nil);
+    SAILog(@"model %@ answered in %.1fs (%lu chars, tools=%@, thinking=%@)", model, elapsed,
+           (unsigned long)content.length, body[@"tools"] ? @"on" : @"off", cfg.thinking);
     NSString *clean = SAIStripReasoning(content);
     return [SAIConfig shared].stripMarkdown ? SAIStripMarkdown(clean) : clean;
 }
-
 NSString *SAIAskModel(NSString *question, NSString *model, NSError **outErr) {
     SAIConfig *cfg = [SAIConfig shared];
     NSMutableArray *msgs = [NSMutableArray array];
     [msgs addObject:@{@"role": @"system", @"content": SAISystemPrompt(cfg)}];
     for (NSDictionary *m in SAIHistorySnapshot(cfg.historyTurns)) [msgs addObject:m];
     [msgs addObject:@{@"role": @"user", @"content": question ?: @""}];
-    return SAIComplete(msgs, model, outErr);
+    return SAIComplete(msgs, model, SAIQuestionWantsFreshInfo(question), outErr);
 }
 
 NSString *SAIAsk(NSString *question, NSError **outErr) {
@@ -324,11 +388,14 @@ NSString *SAIAsk(NSString *question, NSError **outErr) {
     [msgs addObject:@{@"role": @"user", @"content": question}];
 
     NSError *err = nil;
-    NSString *answer = SAIComplete(msgs, cfg.model, &err);
+    BOOL wantTools = [cfg.webSearchMode isEqualToString:@"always"] ||
+                    ([cfg.webSearchMode isEqualToString:@"auto"] && SAIQuestionWantsFreshInfo(question));
+    if ([cfg.webSearchMode isEqualToString:@"off"]) wantTools = NO;
+    NSString *answer = SAIComplete(msgs, cfg.model, wantTools, &err);
     if (!answer.length && cfg.fallbackModel.length) {
         SAILog(@"primary model failed (%@), trying %@", err.localizedDescription, cfg.fallbackModel);
         err = nil;
-        answer = SAIComplete(msgs, cfg.fallbackModel, &err);
+        answer = SAIComplete(msgs, cfg.fallbackModel, wantTools, &err);
     }
     if (!answer.length) return SAIFail(outErr, err.localizedDescription, 8);
 
