@@ -275,7 +275,29 @@ static BOOL SAIQuestionWantsFreshInfo(NSString *q) {
 }
 
 // One CSV line per request so cost is visible after the fact.
-static void SAIUsageRecord(NSString *model, NSDictionary *json, BOOL usedTools) {
+static BOOL SAIDidSearch(NSDictionary *json) {
+    id choices = json[@"choices"];
+    if ([choices isKindOfClass:[NSArray class]] && [choices count]) {
+        id msg = [choices[0] objectForKey:@"message"];
+        if ([msg isKindOfClass:[NSDictionary class]]) {
+            id calls = msg[@"server_tool_calls"];
+            if ([calls isKindOfClass:[NSArray class]] && [calls count]) return YES;
+            id annot = msg[@"annotations"];
+            if ([annot isKindOfClass:[NSArray class]] && [annot count]) return YES;
+        }
+    }
+    id usage = json[@"usage"];
+    if ([usage isKindOfClass:[NSDictionary class]]) {
+        id st = usage[@"server_tool_use"];
+        if ([st isKindOfClass:[NSDictionary class]]) {
+            id ts = st[@"tool_search"];
+            if ([ts respondsToSelector:@selector(integerValue)] && [ts integerValue] > 0) return YES;
+        }
+    }
+    return NO;
+}
+
+static void SAIUsageRecord(NSString *model, NSDictionary *json, BOOL searched) {
     if (![json isKindOfClass:[NSDictionary class]]) return;
     NSDictionary *usage = json[@"usage"];
     if (![usage isKindOfClass:[NSDictionary class]]) return;
@@ -291,25 +313,30 @@ static void SAIUsageRecord(NSString *model, NSDictionary *json, BOOL usedTools) 
     NSString *line = [NSString stringWithFormat:@"%@,%@,%ld,%ld,%ld,%d\n",
                       [df stringFromDate:[NSDate date]], model ?: @"?",
                       (long)in.longValue, (long)(out ? out.longValue : 0),
-                      (long)(hit ? hit.longValue : 0), usedTools ? 1 : 0];
+                      (long)(hit ? hit.longValue : 0), searched ? 1 : 0];
 
+    NSData *data = [line dataUsingEncoding:NSUTF8StringEncoding];
     NSArray *paths = @[@"/var/mobile/Library/Logs/SiriAI-usage.csv",
                        [NSTemporaryDirectory() stringByAppendingPathComponent:@"SiriAI-usage.csv"],
                        @"/var/jb/tmp/SiriAI-usage.csv"];
     for (NSString *p in paths) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) {
-            NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
-            if (fh) {
-                @try {
-                    [fh seekToEndOfFile];
-                    [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-                    [fh closeFile];
-                } @catch (__unused NSException *e) {}
-                return;
+        NSString *dir = [p stringByDeletingLastPathComponent];
+        [[NSFileManager defaultManager] createDirectoryAtPath:dir
+                                  withIntermediateDirectories:YES attributes:nil error:NULL];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:p]) {
+            if (![[NSFileManager defaultManager] createFileAtPath:p contents:nil attributes:nil]) {
+                continue;   // sandboxed: this location is not writable, try the next one
             }
         }
+        NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
+        if (!fh) continue;
+        @try {
+            [fh seekToEndOfFile];
+            [fh writeData:data];
+            [fh closeFile];
+        } @catch (__unused NSException *e) {}
+        return;
     }
-    [[line dataUsingEncoding:NSUTF8StringEncoding] writeToFile:paths[0] atomically:YES];
 }
 
 static NSString *SAIComplete(NSArray *messages, NSString *model, BOOL wantTools, NSError **outErr) {
@@ -356,9 +383,11 @@ static NSString *SAIComplete(NSArray *messages, NSString *model, BOOL wantTools,
         }
         return nil;
     }
-    SAIUsageRecord(model, json, body[@"tools"] != nil);
-    SAILog(@"model %@ answered in %.1fs (%lu chars, tools=%@, thinking=%@)", model, elapsed,
-           (unsigned long)content.length, body[@"tools"] ? @"on" : @"off", cfg.thinking);
+    BOOL searched = body[@"tools"] != nil && SAIDidSearch(json);
+    SAIUsageRecord(model, json, searched);
+    SAILog(@"model %@ answered in %.1fs (%lu chars, tools=%@, search=%@, thinking=%@)", model,
+           elapsed, (unsigned long)content.length, body[@"tools"] ? @"on" : @"off",
+           searched ? @"YES" : @"no", cfg.thinking);
     NSString *clean = SAIStripReasoning(content);
     return [SAIConfig shared].stripMarkdown ? SAIStripMarkdown(clean) : clean;
 }

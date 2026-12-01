@@ -103,12 +103,25 @@ int main(int argc, char **argv) {
         }
 
         if ([cmd isEqualToString:@"usage"]) {
-            NSString *path = @"/var/mobile/Library/Logs/SiriAI-usage.csv";
-            NSString *body = [NSString stringWithContentsOfFile:path
-                                                       encoding:NSUTF8StringEncoding error:NULL];
+            NSMutableString *body = [NSMutableString string];
+            NSArray *files = @[@"/var/mobile/Library/Logs/SiriAI-usage.csv",
+                               @"/var/jb/tmp/SiriAI-usage.csv"];
+            for (NSString *f in files) {
+                NSString *t = [NSString stringWithContentsOfFile:f
+                                                        encoding:NSUTF8StringEncoding error:NULL];
+                if (t.length) [body appendString:t];
+            }
+            // Siri.app 沙盒里会写到自己的容器 tmp
+            NSFileManager *fm = [NSFileManager defaultManager];
+            NSString *apps = @"/var/mobile/Containers/Data/Application";
+            for (NSString *d in [fm contentsOfDirectoryAtPath:apps error:NULL]) {
+                NSString *p = [NSString stringWithFormat:@"%@/%@/tmp/SiriAI-usage.csv", apps, d];
+                NSString *t = [NSString stringWithContentsOfFile:p
+                                                        encoding:NSUTF8StringEncoding error:NULL];
+                if (t.length) [body appendString:t];
+            }
             if (!body.length) {
-                // Siri/沙盒环境下可能写在进程 tmp 里，提示用户位置
-                fprintf(stderr, "no usage log at %s\n", path.UTF8String);
+                fprintf(stderr, "no usage log found (looked in Logs, /var/jb/tmp and app containers)\n");
                 return 1;
             }
             NSDateFormatter *day = [[NSDateFormatter alloc] init];
@@ -141,7 +154,7 @@ int main(int argc, char **argv) {
                 cost += (double)inMiss / 1e6 * pIn + (double)h / 1e6 * pHit + (double)o / 1e6 * pOut;
             }
             printf("date       : %s\n", today.UTF8String);
-            printf("requests   : %lld (networked %lld)\n", reqs, searched);
+            printf("requests   : %lld (with search %lld)\n", reqs, searched);
             printf("input      : %lld tokens (cache hit %lld)\n", inMiss + inHit, inHit);
             printf("output     : %lld tokens\n", out);
             printf("est. cost  : ¥%.4f  (deepseek-flash 刊例价，按请求时刻的高峰/空闲计算)\n", cost);
