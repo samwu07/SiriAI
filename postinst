@@ -1,0 +1,42 @@
+#!/bin/sh
+set -e
+
+PREFS=/var/mobile/Library/Preferences/com.siriai.plist
+TWEAKDIR=/var/jb/usr/lib/TweakInject
+
+if [ ! -f "$PREFS" ]; then
+    mkdir -p /var/mobile/Library/Preferences
+    cat > "$PREFS" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>enabled</key>
+    <true/>
+    <key>debug</key>
+    <true/>
+    <key>interceptWiki</key>
+    <true/>
+    <key>speakErrors</key>
+    <false/>
+    <key>timeout</key>
+    <real>20</real>
+</dict>
+</plist>
+PLIST
+    chown mobile:mobile "$PREFS" 2>/dev/null || true
+    chmod 0644 "$PREFS" 2>/dev/null || true
+fi
+
+# Sandboxed processes (Siri.app) may be unable to read /var/mobile; the injector itself
+# proves /var/jb/usr/lib/TweakInject is readable, so keep a copy there.
+if [ -f "$TWEAKDIR/SiriAI.dylib" ] && [ -f "$PREFS" ]; then
+    cp -f "$PREFS" "$TWEAKDIR/com.siriai.plist" 2>/dev/null || true
+    chown mobile:mobile "$TWEAKDIR/com.siriai.plist" 2>/dev/null || true
+    chmod 0644 "$TWEAKDIR/com.siriai.plist" 2>/dev/null || true
+fi
+
+killall -9 assistantd 2>/dev/null || true
+killall -9 assistant_service 2>/dev/null || true
+killall -9 Siri 2>/dev/null || true
+exit 0

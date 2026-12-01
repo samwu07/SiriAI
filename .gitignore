@@ -1,0 +1,5 @@
+build/
+*.deb
+*.dylib
+*.log
+deb/

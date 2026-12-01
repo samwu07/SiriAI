@@ -1,0 +1,1 @@
+{ Filter = { Bundles = ( "com.apple.siri.app", "com.apple.siri", "com.apple.assistantd", "com.apple.assistant_service", "com.apple.SiriViewService", "com.apple.springboard" ); Executables = ( "Siri", "assistantd", "assistant_service", "SiriViewService", "SpringBoard" ); }; }
