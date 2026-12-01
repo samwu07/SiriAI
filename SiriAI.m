@@ -218,7 +218,8 @@ static BOOL sa_looks_like_question(NSString *q) {
     if (!q.length) return NO;
     static const char *words[] = {
         "？", "?", "吗", "呢", "什么", "为什么", "怎么", "怎样", "如何", "谁",
-        "哪里", "哪个", "多少", "几点", "是不是", "有没有", "能不能", "可不可以",
+        "哪里", "哪个", "多少", "几点", "何时", "多久", "哪天", "几号", "是否",
+        "是不是", "有没有", "能不能", "可不可以", "通车", "开通", "票价",
         "介绍", "解释", "区别", "意思", "新闻", "最新", "为什么", "啥",
         NULL,
     };
@@ -252,6 +253,10 @@ static BOOL sa_should_intercept(id ace) {
     // Siri gave up parsing, but we may still hold the recognised text; answer it when it
     // looks like a real question (e.g. "河北段呢" after a previous answer).
     if ([ident hasPrefix:@"gibberish#"]) return gQuestionLooksLikeQuestion;
+
+    // Siri asking "which one?" usually means it wants to show a map/list; we already have
+    // the recognised question, so answer it instead of bouncing the user through choices.
+    if ([ident hasPrefix:@"COMMON#"] || [ident hasPrefix:@"Disambiguation"]) return gQuestion[0] != 0;
 
     // Web fallback and encyclopedia summaries.
     if ([ident hasPrefix:@"WEBINDEX#"]) return YES;
