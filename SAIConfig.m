@@ -93,7 +93,7 @@ static NSString *const kPrefCandidates[] = {
 - (double)historyIdleMinutes { id v = _dict[@"historyIdleMinutes"]; double d = v ? [v doubleValue] : 10.0; if (d < 1) d = 1; if (d > 180) d = 180; return d; }
 - (BOOL)webSearch { id v = _dict[@"webSearch"]; if (v) return [v boolValue]; return [[self baseURL] containsString:@"deepseek.com"]; }
 - (NSString *)thinking { NSString *s = [self _obj:@"thinking"]; return s.length ? s.lowercaseString : @"off"; }
-- (NSString *)webSearchMode { NSString *s = [self _obj:@"webSearchMode"]; return s.length ? s.lowercaseString : @"auto"; }
+- (NSString *)webSearchMode { NSString *s = [self _obj:@"webSearchMode"]; return s.length ? s.lowercaseString : @"always"; }
 - (BOOL)readLinks { id v = _dict[@"readLinks"]; if (v) return [v boolValue]; return [[self baseURL] containsString:@"deepseek.com"]; }
 - (NSInteger)maxTokens { id v = _dict[@"maxTokens"]; NSInteger n = v ? [v integerValue] : 500; if (n < 100) n = 100; if (n > 4000) n = 4000; return n; }
 - (double)displayWait { id v = _dict[@"displayWait"]; double d = v ? [v doubleValue] : 12.0; if (d < 2) d = 2; if (d > 25) d = 25; return d; }
