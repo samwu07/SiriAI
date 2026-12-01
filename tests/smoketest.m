@@ -103,6 +103,7 @@ int main(int argc, char **argv) {
             @"apiKey": @"test-key",
             @"model": @"test-model",
             @"timeout": @8.0,
+            @"cardMode": @"auto",
         };
         [cfg writeToFile:prefs atomically:YES];
 
